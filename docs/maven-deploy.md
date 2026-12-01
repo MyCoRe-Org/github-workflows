@@ -32,7 +32,8 @@ jobs:
 
 Keep `workflow_dispatch`. It allows a redeploy by hand, and it is how [`dispatch-downstream.yml`](dispatch-downstream.md)
 and the weekly [snapshot refresh](snapshot-refresh.md) start the deploy. The examples name this file `maven-snapshot.yml`.
-"Run workflow" works on every branch, an [environment](#environment) restricts it to the snapshot branches.
+"Run workflow" works on every branch, the deployment branches of the [environment](#environment) `snapshot` can
+restrict it to the snapshot branches.
 
 Every version branch has its own copy of the file with the Java version of that branch,
 e.g. `'17'` on `2023.06.x` and `'25'` on `2026.06.x`.
@@ -55,19 +56,19 @@ credentials for. Remove such profiles when switching to this workflow.
 
 ## Inputs
 
-| Input                        | Required | Default  | Description                                                                                                                  |
-|------------------------------|----------|----------|------------------------------------------------------------------------------------------------------------------------------|
-| `java-version`               | yes      |          | Java version, e.g. `'25'`                                                                                                    |
-| `skip-tests`                 | no       | `false`  | Deploy without running the tests again                                                                                       |
-| `build-args`                 | no       |          | Arguments of the build, separated by spaces or lines, e.g. `-Dtomcat`, see [Examples](#examples)                             |
-| `central-publishing-version` | no       | `0.12.0` | Version of the `central-publishing-maven-plugin` that stages the snapshots, 0.12.0 or newer, empty for the default           |
-| `maven-opts`                 | no       |          | `MAVEN_OPTS` of the build, e.g. `-Xss128M`                                                                                   |
-| `setup-browser`              | no       | `false`  | See [`maven-build.yml`](maven-build.md)                                                                                      |
-| `project-setup`              | no       | `false`  | See [`maven-build.yml`](maven-build.md#project-setup)                                                                        |
-| `docker-images`              | no       |          | Images to push after the deploy, see [Docker images](#docker-images)                                                         |
-| `docker-date-tag`            | no       | `false`  | Additionally tag the images with `<branch>-<date>`                                                                           |
-| `version-qualifier`          | no       |          | Deploy `<version>-<qualifier>-SNAPSHOT` instead of `<version>-SNAPSHOT`, used by [`maven-deploy-pr.yml`](maven-deploy-pr.md) |
-| `environment`                | no       |          | Environment of the jobs with secrets, e.g. `snapshot`, see [Environment](#environment)                                       |
+| Input                        | Required | Default    | Description                                                                                                                  |
+|------------------------------|----------|------------|------------------------------------------------------------------------------------------------------------------------------|
+| `java-version`               | yes      |            | Java version, e.g. `'25'`                                                                                                    |
+| `skip-tests`                 | no       | `false`    | Deploy without running the tests again                                                                                       |
+| `build-args`                 | no       |            | Arguments of the build, separated by spaces or lines, e.g. `-Dtomcat`, see [Examples](#examples)                             |
+| `central-publishing-version` | no       | `0.12.0`   | Version of the `central-publishing-maven-plugin` that stages the snapshots, 0.12.0 or newer, empty for the default           |
+| `maven-opts`                 | no       |            | `MAVEN_OPTS` of the build, e.g. `-Xss128M`                                                                                   |
+| `setup-browser`              | no       | `false`    | See [`maven-build.yml`](maven-build.md)                                                                                      |
+| `project-setup`              | no       | `false`    | See [`maven-build.yml`](maven-build.md#project-setup)                                                                        |
+| `docker-images`              | no       |            | Images to push after the deploy, see [Docker images](#docker-images)                                                         |
+| `docker-date-tag`            | no       | `false`    | Additionally tag the images with `<branch>-<date>`                                                                           |
+| `version-qualifier`          | no       |            | Deploy `<version>-<qualifier>-SNAPSHOT` instead of `<version>-SNAPSHOT`, used by [`maven-deploy-pr.yml`](maven-deploy-pr.md) |
+| `environment`                | no       | `snapshot` | Environment of the jobs with secrets, empty for none, see [Environment](#environment)                                        |
 
 | Secret                                   | Description                                   |
 |------------------------------------------|-----------------------------------------------|
@@ -119,7 +120,8 @@ nothing the poms of the commit do not declare.
 
 ## Environment
 
-With `environment`, the jobs deploy and images run in that environment of the calling repository:
+The jobs deploy and images run in the environment `environment` of the calling repository, `snapshot` by default.
+An empty `environment` runs them without environment.
 
 - Its deployment branches decide which branches may deploy, in the branch naming of the repository, e.g. `main` and
   `[0-9][0-9][0-9][0-9].[0-9][0-9].x`, or `main` and `mycore-*.x` for JSPDocportal. "Run workflow" on a feature
@@ -129,9 +131,22 @@ With `environment`, the jobs deploy and images run in that environment of the ca
   same. A repository that keeps the Central token from its other branches stores it there.
 - Every run creates a deployment of the environment, two with images.
 
-Create the environment before the first run, GitHub creates a missing one without any rules.
-[`maven-deploy-pr.yml`](maven-deploy-pr.md) sets no environment, as the merge refs of pull requests match no
-deployment branch.
+GitHub creates a missing environment on the first run, without any rules and secrets. The deploy then works as without
+environment: every branch may deploy and the jobs get the organization and repository secrets. To restrict it:
+
+1. Deployment branches "Selected branches and tags" with the branches snapshots are deployed from.
+2. A branch ruleset for the same patterns with "Restrict creations", with the maintainers as bypass actors. Otherwise
+   somebody with write permission creates a branch of a matching name with a workflow of their own and gets the
+   secrets.
+3. The Central token and, with `docker-images`, the Docker Hub login as environment secrets. Remove the repository
+   from organization secrets of the same names and delete repository secrets of these names, they stay readable from
+   every branch.
+
+Remove the organization secrets only once the deploys of all branches run in the environment, a caller that passes an
+empty `environment` gets no token afterwards. [`maven-deploy-pr.yml`](maven-deploy-pr.md#environment) deploys
+without environment by default, as the merge refs of pull requests match no deployment branch. Without the
+organization and repository secrets it fails, set up an environment for pull requests first, see
+[`maven-deploy-pr.yml`](maven-deploy-pr.md#environment).
 
 ## Docker images
 

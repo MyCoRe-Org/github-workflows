@@ -41,6 +41,9 @@ on:
       project-setup:
         type: boolean
         default: false
+      environment:
+        type: string
+        default: ''
     secrets:
       MAVEN_USERNAME:
         required: true
@@ -69,6 +72,9 @@ jobs:
           LABELS: ${{ inputs.labels || join(github.event.pull_request.labels.*.name, ',') }}
           REQUIRED_LABEL: ${{ inputs.required-label }}
           PAYLOAD: ${{ inputs.payload || github.event.pull_request.body }}
+          HAS_TOKEN: ${{ secrets.MAVEN_USERNAME != '' && secrets.MAVEN_PASSWORD != '' }}
+          HAS_ANY_TOKEN: ${{ secrets.MAVEN_USERNAME != '' || secrets.MAVEN_PASSWORD != '' }}
+          ENVIRONMENT: ${{ inputs.environment }}
         run: |
           set -euo pipefail
           # pull_request_target, workflow_run and comments run with the secrets also for pull requests from forks
@@ -84,6 +90,14 @@ jobs:
           fi
           if [[ ",${LABELS}," != *",${REQUIRED_LABEL},"* ]]; then
             echo "::error::the pull request lacks the label ${REQUIRED_LABEL}"
+            exit 1
+          fi
+          if [ -z "$ENVIRONMENT" ] && [ "$HAS_TOKEN" != true ]; then
+            echo "::error::MAVEN_USERNAME or MAVEN_PASSWORD is empty, without environment the Central token must be an organization or repository secret"
+            exit 1
+          fi
+          if [ -n "$ENVIRONMENT" ] && [ "$HAS_ANY_TOKEN" = true ]; then
+            echo "::error::MAVEN_USERNAME or MAVEN_PASSWORD is an organization or repository secret, with environment the Central token must only be an environment secret"
             exit 1
           fi
           # the value of the first line '<key>: <value>' of the description, the key as sed pattern;
@@ -121,6 +135,7 @@ jobs:
       maven-opts: ${{ inputs.maven-opts }}
       setup-browser: ${{ inputs.setup-browser }}
       project-setup: ${{ inputs.project-setup }}
+      environment: ${{ inputs.environment }}
     secrets:
       MAVEN_USERNAME: ${{ secrets.MAVEN_USERNAME }}
       MAVEN_PASSWORD: ${{ secrets.MAVEN_PASSWORD }}

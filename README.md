@@ -87,10 +87,11 @@ The others are organization secrets of MyCoRe-Org, shared with the repositories 
 "Selected repositories".
 
 An environment secret is only out of reach if no organization secret holds the same token. Snapshot deploys need the
-Central token and the Docker Hub login as well: give them tokens of their own, or keep them in an environment too,
-see [`maven-deploy.yml`](docs/maven-deploy.md#environment). As long as Central offers no token limited to snapshots,
-a token for snapshots can publish releases as well, so share it only with repositories whose writers are trusted
-with that.
+Central token and the Docker Hub login as well: give them tokens of their own, or keep them in the environment
+`snapshot` too, in which [`maven-deploy.yml`](docs/maven-deploy.md#environment) runs by default. Pull request deploys
+run without environment unless they name one, see [`maven-deploy-pr.yml`](docs/maven-deploy-pr.md#environment).
+As long as Central offers no token limited to snapshots, a token for snapshots can publish releases as well, so share
+it only with repositories whose writers are trusted with that.
 
 This repository needs `DISPATCH_TOKEN` for the [snapshot refresh](docs/snapshot-refresh.md),
 the requirements for that token are described in [dispatch-downstream](docs/dispatch-downstream.md#token).

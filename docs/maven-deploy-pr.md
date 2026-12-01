@@ -73,6 +73,7 @@ the `if` above before its pull request template switches to `snapshot.qualifier`
 | `maven-opts`                 | no       |                                 | See [`maven-deploy.yml`](maven-deploy.md)                                               |
 | `setup-browser`              | no       | `false`                         | See [`maven-build.yml`](maven-build.md)                                                 |
 | `project-setup`              | no       | `false`                         | See [`maven-build.yml`](maven-build.md#project-setup)                                   |
+| `environment`                | no       |                                 | Environment of the jobs with secrets, see [Environment](#environment)                   |
 
 | Secret                              | Description            |
 |-------------------------------------|------------------------|
@@ -86,7 +87,8 @@ The inputs and secrets of `maven-deploy-from-pr.yml` of `gbv/reposis_workflows` 
 1. [`require-permission.yml`](require-permission.md) checks that the user who caused the event has write permission.
 2. The pull request is checked: the event must be `pull_request`, the pull request must not come from a fork,
    it needs the label, and the description a line starting with `snapshot.qualifier:`, or with the legacy
-   `deploy.name:`. The qualifier may only contain letters, digits, `.`, `_` and `-`.
+   `deploy.name:`. The qualifier may only contain letters, digits, `.`, `_` and `-`. Without `environment`, the
+   Central token must not be empty, with `environment` it must not come from organization or repository secrets.
 3. [`maven-deploy.yml`](maven-deploy.md) builds the merge result of the pull request without secrets and deploys it
    with the qualifier as `version-qualifier`: `2026.06.1-SNAPSHOT` becomes `2026.06.1-<qualifier>-SNAPSHOT`.
    The snapshot of the branch itself stays untouched. Central removes these snapshots after 90 days like all others.
@@ -108,10 +110,32 @@ token. That is safe here for two reasons:
   secrets of the repository anyway, with any workflow on a branch of their own. The deploy adds no new way to them.
 
 So the label and the permission check are a deliberate release of a pull request, not a security boundary.
-Use the workflow only in repositories where everybody with write permission is trusted with the Central token.
-It does not fit repositories that keep the Central token in an environment restricted to protected branches,
-as pull request runs do not get it then.
+Without `environment`, use the workflow only in repositories where everybody with write permission is trusted with the
+Central token. Repositories that keep the Central token in an environment restricted to protected branches need an
+environment of their own with required reviewers for pull requests, see [Environment](#environment).
 
 Never build the code of a pull request in a workflow started by `pull_request_target`, `workflow_run` or a comment:
 those run with the secrets also for pull requests from forks, so anybody could read the token. This workflow refuses
 these events, and the other workflows here only check out the commit of the event, for these events the base branch.
+
+## Environment
+
+Unlike [`maven-deploy.yml`](maven-deploy.md#environment), the deploy runs without environment by default and gets the
+organization and repository secrets. The merge refs of pull requests match no deployment branch, so an environment
+restricted to deployment branches refuses every pull request.
+
+With `environment`, the job deploy of `maven-deploy.yml` runs in an environment of its own, e.g. `snapshot-pr`:
+
+1. Deployment branches "No restriction".
+2. "Required reviewers" with the maintainers and "Prevent self-review". Every job in the environment waits for
+   their approval, also one a pull request adds to its workflow files. Before approving, check the changes of the pull
+   request in `.github`.
+3. A Central token of its own as environment secret, not the one of the environment `snapshot`.
+4. No organization or repository secrets `MAVEN_USERNAME` / `MAVEN_PASSWORD` for the repository. A pull request can
+   remove `environment` from its caller, then its deploy runs without approval with these secrets. With them the
+   approval is no boundary.
+
+Every deploy then waits for an approval. The job check runs without environment and does not see its secrets, it only
+fails if an organization or repository secret still passes a Central token. So nothing notices a misspelled
+`environment`: GitHub creates the missing environment without reviewers and secrets, and the deploy runs without
+approval and fails without a token. Check the name against the environments of the repository.
