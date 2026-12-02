@@ -145,14 +145,14 @@ The workflows read these organization variables from the calling repository, lik
 
 ## Notifications
 
-Releases, version branches and failures of the snapshot refresh are reported to a Matrix room:
+Releases, version branches and the snapshot refresh are reported to a Matrix room:
 
 | Workflow                   | Message                                                                                           |
 |----------------------------|---------------------------------------------------------------------------------------------------|
 | `maven-release.yml`        | Released, released with a failing Docker push or GitHub release, failed or cancelled, rolled back |
 | `maven-version-branch.yml` | Branch created or failed                                                                          |
 | `node-release.yml`         | Published, published without GitHub release, failed                                               |
-| `snapshot-refresh.yml`     | Failed, with the failing targets                                                                  |
+| `snapshot-refresh.yml`     | Number of succeeded deploys, after a failure with the failing targets                             |
 
 The room is set by organization variables, which the workflows read from the calling repository:
 

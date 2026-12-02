@@ -35,7 +35,8 @@ flowchart LR
    so the 90 days start again.
 4. The workflow waits until all started deploys have finished, at most 5 hours. It fails if one of them failed or
    did not finish in time, and its job summary lists every deploy with its result and a link to its log.
-5. If the run failed, a message with the failing targets goes to Matrix, see [Monitoring](#monitoring).
+5. A message with the number of succeeded deploys goes to Matrix, after a failure with the failing targets, see
+   [Monitoring](#monitoring).
 
 Only one refresh runs at a time. A run started by hand while another one waits for its deploys starts afterwards.
 
@@ -88,8 +89,12 @@ build twice.
 - A deploy that fails makes the refresh fail, with its link in the annotations and in the job summary.
   Since the refresh runs weekly and a snapshot lasts 90 days, there are several weeks to fix a broken build
   before its snapshot expires.
-- A failed refresh sends a message to the Matrix room of the [notifications](../README.md#notifications),
-  with the link to the run and every failing target, so the whole team sees it.
+- Every refresh that is not cancelled sends a message to the Matrix room of the
+  [notifications](../README.md#notifications), if Matrix is configured, e.g.
+  `✅ Snapshot refresh: 13 of 13 deploys succeeded` with the link to the run. After a failure it starts with ❌, counts
+  the errors and lists every failing target, so the whole team sees it. The weekly message on success shows that the
+  schedule still runs: a Monday without message means a dropped or disabled refresh. The repository variable
+  `SNAPSHOT_REFRESH_NOTIFY_SUCCESS` set to `false` turns the message on success off, failures are always reported.
 - A deploy that was cancelled is only a warning. A push to the same branch during the refresh replaces the
   dispatched run within the concurrency group of the project, and that run deploys the snapshot as well.
 - GitHub notifies the user who created the workflow about failed scheduled runs, or whoever changed the cron
