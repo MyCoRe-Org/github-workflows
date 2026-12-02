@@ -29,6 +29,18 @@ outputs:
   failures:
     description: The errors, one per line, empty if all targets succeeded
     value: ${{ steps.dispatch.outputs.failures }}
+  started:
+    description: Number of started runs
+    value: ${{ steps.dispatch.outputs.started }}
+  succeeded:
+    description: Number of started runs that succeeded, only counted with wait
+    value: ${{ steps.dispatch.outputs.succeeded }}
+  cancelled:
+    description: Number of started runs that were cancelled or skipped, only counted with wait
+    value: ${{ steps.dispatch.outputs.cancelled }}
+  failed:
+    description: Number of errors, i.e. lines of failures, including targets that could not be started
+    value: ${{ steps.dispatch.outputs.failed }}
 
 runs:
   using: composite

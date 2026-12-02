@@ -144,13 +144,29 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ] && [ "${#RUNS[@]}" -gt 0 ]; then
   } >> "$GITHUB_STEP_SUMMARY"
 fi
 
-if [ "${#FAILURES[@]}" -gt 0 ]; then
-  if [ -n "${GITHUB_OUTPUT:-}" ]; then
-    {
+SUCCEEDED=0
+CANCELLED=0
+for result in "${RESULTS[@]}"; do
+  case "$result" in
+    success) SUCCEEDED=$((SUCCEEDED + 1)) ;;
+    cancelled | skipped) CANCELLED=$((CANCELLED + 1)) ;;
+  esac
+done
+
+if [ -n "${GITHUB_OUTPUT:-}" ]; then
+  {
+    echo "started=${#RUNS[@]}"
+    echo "succeeded=${SUCCEEDED}"
+    echo "cancelled=${CANCELLED}"
+    echo "failed=${#FAILURES[@]}"
+    if [ "${#FAILURES[@]}" -gt 0 ]; then
       echo 'failures<<__FAILURES_EOF__'
       printf '%s\n' "${FAILURES[@]}"
       echo '__FAILURES_EOF__'
-    } >> "$GITHUB_OUTPUT"
-  fi
+    fi
+  } >> "$GITHUB_OUTPUT"
+fi
+
+if [ "${#FAILURES[@]}" -gt 0 ]; then
   exit 1
 fi

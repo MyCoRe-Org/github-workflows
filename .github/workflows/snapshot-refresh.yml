@@ -54,13 +54,46 @@ jobs:
           wait: 'true'
           token: ${{ secrets.DISPATCH_TOKEN }}
 
+      - name: Compose the message
+        id: message
+        if: ${{ !cancelled() }}
+        env:
+          OUTCOME: ${{ steps.dispatch.outcome }}
+          STARTED: ${{ steps.dispatch.outputs.started }}
+          SUCCEEDED: ${{ steps.dispatch.outputs.succeeded }}
+          CANCELLED: ${{ steps.dispatch.outputs.cancelled }}
+          FAILED: ${{ steps.dispatch.outputs.failed }}
+          FAILURES: ${{ steps.dispatch.outputs.failures }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          COUNTS="${SUCCEEDED:-0} of ${STARTED:-0} deploys succeeded"
+          [ "${CANCELLED:-0}" = 0 ] || COUNTS="${COUNTS}, ${CANCELLED} cancelled"
+          ERRORS="${FAILED:-0} errors"
+          [ "${FAILED:-0}" != 1 ] || ERRORS='1 error'
+          case "$OUTCOME" in
+            success)
+              MESSAGE="✅ Snapshot refresh: ${COUNTS}, ${RUN_URL}"
+              echo "success=true" >> "$GITHUB_OUTPUT"
+              ;;
+            failure)
+              MESSAGE="❌ Snapshot refresh failed: ${COUNTS}, ${ERRORS}, ${RUN_URL}"$'\n'"${FAILURES}"
+              ;;
+            *)
+              MESSAGE="❌ Snapshot refresh failed before dispatching, ${RUN_URL}"
+              ;;
+          esac
+          {
+            echo 'text<<__MESSAGE_EOF__'
+            echo "$MESSAGE"
+            echo '__MESSAGE_EOF__'
+          } >> "$GITHUB_OUTPUT"
+
       - name: Notify Matrix
-        if: failure()
+        if: ${{ !cancelled() && (steps.message.outputs.success != 'true' || vars.SNAPSHOT_REFRESH_NOTIFY_SUCCESS != 'false') }}
+        continue-on-error: true
         uses: $/.github/actions/matrix-notify
         with:
-          message: |
-            ❌ Snapshot refresh failed: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-            ${{ steps.dispatch.outputs.failures }}
+          message: ${{ steps.message.outputs.text }}
           homeserver: ${{ vars.MATRIX_HOMESERVER }}
           room-id: ${{ vars.MATRIX_ROOM_ID }}
           token: ${{ secrets.MATRIX_ACCESS_TOKEN }}
