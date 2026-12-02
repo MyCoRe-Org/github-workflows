@@ -14,6 +14,8 @@ Options:
   --check            Only report what is missing or differs, change nothing. Exits with 1 if anything is missing.
   --app <slug>       Slug of the GitHub App that pushes releases, bypass actor of the rulesets. Default: mycore-release
   --branch <pattern> Pattern of the version branches, repeatable. Default: [0-9][0-9][0-9][0-9].[0-9][0-9].x
+                     The name of the default branch is no version branch: --branch main alone sets up only main,
+                     for repositories without version branches.
   --docker           Also the Docker Hub login, DOCKERHUB_USERNAME and DOCKERHUB_TOKEN.
   --reset-secrets    Ask for all secrets, also the existing ones.
   -h, --help         Show this help.
@@ -124,6 +126,7 @@ env_path="repos/$repo/environments/$environment"
 
 version_branches=()
 for pattern in "${branches[@]}"; do
+  [ "$pattern" != "$default_branch" ] || continue
   contains "$pattern" "${version_branches[@]}" || version_branches+=("$pattern")
 done
 deployment_patterns=("$default_branch")
@@ -269,9 +272,13 @@ ruleset() {
 }
 
 echo "Rulesets"
-branch_include="$(printf '%s\n' "${version_branches[@]}" | jq -R '"refs/heads/" + .' | jq -s .)"
-ruleset "Version branches" branch "$branch_include" '["creation"]' \
-  "$(jq -n --argjson a "$bypass" --argjson b "$app_bypass" '$a + $b')"
+if [ ${#version_branches[@]} -gt 0 ]; then
+  branch_include="$(printf '%s\n' "${version_branches[@]}" | jq -R '"refs/heads/" + .' | jq -s .)"
+  ruleset "Version branches" branch "$branch_include" '["creation"]' \
+    "$(jq -n --argjson a "$bypass" --argjson b "$app_bypass" '$a + $b')"
+else
+  note "no version branches, no ruleset \"Version branches\" needed"
+fi
 if [ "$environment" = release ]; then
   ruleset "Release tags" tag '["refs/tags/v*"]' '["creation","update","deletion"]' "$app_bypass"
 fi

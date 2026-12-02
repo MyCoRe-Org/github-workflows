@@ -44,6 +44,10 @@ actors are added, the expected bypass actors that may bypass it only for pull re
 to active, everything else stays. Deployment branches of other patterns stay as well
 and are reported as warnings.
 
+The name of the default branch given to `--branch` is no version branch. For a repository without version branches,
+`--branch main` alone sets up only `main` as deployment branch and no ruleset "Version branches", as there is no branch
+to protect. Run the script again without it once the first version branch exists.
+
 The script can be run again at any time, it only changes what is missing.
 
 ## What it only reports
