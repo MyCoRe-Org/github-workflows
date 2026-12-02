@@ -46,7 +46,9 @@ and are reported as warnings.
 
 The name of the default branch given to `--branch` is no version branch. For a repository without version branches,
 `--branch main` alone sets up only `main` as deployment branch and no ruleset "Version branches", as there is no branch
-to protect. Run the script again without it once the first version branch exists.
+to protect. Run the script again without it once the first version branch exists. An existing ruleset
+"Version branches" stays unchanged and is pointed out, an existing deployment branch of a version branch pattern is
+reported as warning. The output starts with the default branch and the version branches the script uses.
 
 The script can be run again at any time, it only changes what is missing.
 

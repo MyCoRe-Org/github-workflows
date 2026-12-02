@@ -221,6 +221,11 @@ if [ -n "$app_id" ]; then
   app_bypass="[{\"actor_id\":${app_id},\"actor_type\":\"Integration\",\"bypass_mode\":\"always\"}]"
 fi
 
+ruleset_ids() {
+  gh api "repos/$repo/rulesets?includes_parents=false" --paginate \
+    | jq -r --arg name "$1" --arg target "$2" '.[] | select(.name == $name and .target == $target) | .id'
+}
+
 ruleset() {
   local name="$1" target="$2" include="$3" rules="$4" actors="$5" ids id current wanted merged differences
   wanted="$(jq -n --arg name "$name" --arg target "$target" --argjson include "$include" \
@@ -228,8 +233,7 @@ ruleset() {
     '{name: $name, target: $target, enforcement: "active",
       conditions: {ref_name: {include: $include, exclude: []}},
       rules: ($rules | map({type: .})), bypass_actors: $actors}')"
-  ids="$(gh api "repos/$repo/rulesets?includes_parents=false" --paginate \
-    | jq -r --arg name "$name" --arg target "$target" '.[] | select(.name == $name and .target == $target) | .id')"
+  ids="$(ruleset_ids "$name" "$target")"
   if [ -z "$ids" ]; then
     found "ruleset \"$name\""
     [ "$check" = true ] || gh api -X POST "repos/$repo/rulesets" --silent --input - <<< "$wanted"
@@ -278,9 +282,8 @@ if [ ${#version_branches[@]} -gt 0 ]; then
   ruleset "Version branches" branch "$branch_include" '["creation"]' \
     "$(jq -n --argjson a "$bypass" --argjson b "$app_bypass" '$a + $b')"
 else
-  existing="$(gh api "repos/$repo/rulesets?includes_parents=false" --paginate \
-    | jq -r '.[] | select(.name == "Version branches" and .target == "branch") | .id')"
-  if [ -n "$existing" ]; then
+  version_rulesets="$(ruleset_ids "Version branches" branch)"
+  if [ -n "$version_rulesets" ]; then
     note "no version branches, ruleset \"Version branches\" exists and stays unchanged"
   else
     note "no version branches, no ruleset \"Version branches\" needed"
