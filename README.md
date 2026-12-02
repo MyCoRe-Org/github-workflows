@@ -176,13 +176,14 @@ The messages come from a separate Matrix account, which has to be invited to the
 be end-to-end encrypted, as the messages are sent unencrypted.
 
 The access token must not expire. A token copied from Element can: if Element logged in through the Matrix
-Authentication Service, as on `matrix.org`, its token starts with `mat_` and is only valid for minutes. Log in a session
-of its own instead, its token starts with `mct_` or `syt_` and is valid until the session is signed out. Run it in bash,
-`read -p` means something else in zsh:
+Authentication Service, as on `matrix.org`, its token starts with `mat_` and is only valid for minutes. If the account
+has a password, log in a session of its own instead, its token starts with `mct_` or `syt_` and is valid until the
+session is signed out. Run it in bash, `read -p` means something else in zsh, with the localpart of the account, e.g.
+`bot` for `@bot:matrix.org`:
 
 ```bash
 read -rs -p 'Password: ' PASSWORD; echo
-PASSWORD="$PASSWORD" jq -n '{type: "m.login.password", identifier: {type: "m.id.user", user: "<bot>"},
+PASSWORD="$PASSWORD" jq -n '{type: "m.login.password", identifier: {type: "m.id.user", user: "<localpart>"},
   password: env.PASSWORD, initial_device_display_name: "github-workflows"}' \
   | curl -sS -X POST -H 'Content-Type: application/json' -d @- \
     'https://matrix-client.matrix.org/_matrix/client/v3/login' | jq '{user_id, expires_in_ms, access_token}'
