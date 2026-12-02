@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-set -euo pipefail
+set -Eeuo pipefail
+trap 'exit 2' ERR
 
 usage() {
   cat <<'EOF'
@@ -10,12 +11,14 @@ deployment branches, the ruleset restricting the creation of these branches, for
 and the environment secrets. Missing secrets are asked for, existing ones are kept.
 
 Options:
-  --check            Only report what is missing or differs, change nothing. Exits with 1 if anything is found.
+  --check            Only report what is missing or differs, change nothing. Exits with 1 if anything is missing.
   --app <slug>       Slug of the GitHub App that pushes releases, bypass actor of the rulesets. Default: mycore-release
   --branch <pattern> Pattern of the version branches, repeatable. Default: [0-9][0-9][0-9][0-9].[0-9][0-9].x
   --docker           Also the Docker Hub login, DOCKERHUB_USERNAME and DOCKERHUB_TOKEN.
   --reset-secrets    Ask for all secrets, also the existing ones.
   -h, --help         Show this help.
+
+Exit status: 0 done or nothing missing, 1 something missing (--check), 2 usage or error.
 EOF
 }
 
@@ -43,6 +46,10 @@ if [ $# -ne 2 ] || [[ ! "$2" =~ ^(snapshot|release)$ ]]; then
   usage >&2
   exit 2
 fi
+if [ "$check" = true ] && [ "$reset_secrets" = true ]; then
+  echo "--reset-secrets changes secrets and cannot be combined with --check" >&2
+  exit 2
+fi
 
 repo="$1"
 environment="$2"
@@ -61,8 +68,15 @@ all_secrets=("${secrets[@]}" "${file_secrets[@]}")
 
 findings=0
 ok() { echo "  ok       $1"; }
-found() { echo "  $([ "$check" = true ] && echo 'missing ' || echo 'fixing  ') $1"; findings=$((findings + 1)); }
-warn() { echo "  warning  $1"; findings=$((findings + 1)); }
+found() {
+  if [ "$check" = true ]; then
+    echo "  missing  $1"
+  else
+    echo "  fixing   $1"
+  fi
+  findings=$((findings + 1))
+}
+warn() { echo "  warning  $1"; }
 note() { echo "  note     $1"; }
 
 contains() {
@@ -74,13 +88,47 @@ contains() {
   return 1
 }
 
+api_error="$(mktemp)"
+trap 'rm -f "$api_error"' EXIT
+
+api_body=''
+api_get() {
+  if api_body="$(gh api "$1" 2> "$api_error")"; then
+    return 0
+  fi
+  if grep -q '(HTTP 404)' "$api_error"; then
+    return 1
+  fi
+  cat "$api_error" >&2
+  exit 2
+}
+
+api_list() {
+  local -n _list="$1"
+  local out
+  out="$(gh api "$2" --paginate -q "$3")"
+  _list=()
+  if [ -n "$out" ]; then
+    mapfile -t _list <<< "$out"
+  fi
+}
+
 if [ "$(gh api "repos/$repo" -q .permissions.admin)" != true ]; then
   echo "admin permission on $repo is needed" >&2
-  exit 1
+  exit 2
 fi
 
 default_branch="$(gh api "repos/$repo" -q .default_branch)"
 env_path="repos/$repo/environments/$environment"
+
+version_branches=()
+for pattern in "${branches[@]}"; do
+  contains "$pattern" "${version_branches[@]}" || version_branches+=("$pattern")
+done
+deployment_patterns=("$default_branch")
+for pattern in "${version_branches[@]}"; do
+  contains "$pattern" "${deployment_patterns[@]}" || deployment_patterns+=("$pattern")
+done
 
 echo "$repo, environment $environment"
 
@@ -100,28 +148,51 @@ if [ "$environment" = release ]; then
   fi
 fi
 
-echo "Environment"
-if gh api "$env_path" --silent 2> /dev/null; then
-  if [ "$(gh api "$env_path" -q .deployment_branch_policy.custom_branch_policies)" = true ]; then
-    ok "deployment branches: selected branches"
+env_json=''
+load_environment() {
+  if api_get "$env_path"; then
+    env_json="$api_body"
   else
-    found "deployment branches: selected branches"
-    [ "$check" = true ] || gh api -X PUT "$env_path" --silent --input - <<< \
-      '{"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}'
+    env_json=''
   fi
-else
+}
+
+custom_branch_policies() {
+  [ -n "$env_json" ] \
+    && [ "$(jq -r .deployment_branch_policy.custom_branch_policies <<< "$env_json")" = true ]
+}
+
+echo "Environment"
+branch_policy='{"protected_branches":false,"custom_branch_policies":true}'
+load_environment
+if [ -z "$env_json" ]; then
   found "environment $environment"
-  [ "$check" = true ] || gh api -X PUT "$env_path" --silent --input - <<< \
-    '{"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}'
+  if [ "$check" = false ]; then
+    gh api -X PUT "$env_path" --silent --input - <<< "{\"deployment_branch_policy\":$branch_policy}"
+    load_environment
+  fi
+elif custom_branch_policies; then
+  ok "deployment branches: selected branches"
+else
+  found "deployment branches: selected branches"
+  if [ "$check" = false ]; then
+    jq --argjson policy "$branch_policy" '
+      (.protection_rules // []) as $rules
+      | ($rules | map(select(.type == "required_reviewers")) | first) as $review
+      | {wait_timer: ($rules | map(select(.type == "wait_timer") | .wait_timer) | first // 0),
+         prevent_self_review: ($review.prevent_self_review // false),
+         reviewers: (($review.reviewers // []) | map({type, id: .reviewer.id})),
+         deployment_branch_policy: $policy}' <<< "$env_json" \
+      | gh api -X PUT "$env_path" --silent --input -
+    load_environment
+  fi
 fi
 
 existing_policies=()
-if gh api "$env_path" --silent 2> /dev/null \
-  && [ "$(gh api "$env_path" -q .deployment_branch_policy.custom_branch_policies)" = true ]; then
-  mapfile -t existing_policies < <(gh api "$env_path/deployment-branch-policies" --paginate \
-    -q '.branch_policies[] | "\(.type) \(.name)"')
+if custom_branch_policies; then
+  api_list existing_policies "$env_path/deployment-branch-policies" '.branch_policies[] | "\(.type) \(.name)"'
 fi
-for pattern in "$default_branch" "${branches[@]}"; do
+for pattern in "${deployment_patterns[@]}"; do
   if contains "branch $pattern" "${existing_policies[@]}"; then
     ok "deployment branch $pattern"
   else
@@ -131,8 +202,7 @@ for pattern in "$default_branch" "${branches[@]}"; do
   fi
 done
 for policy in "${existing_policies[@]}"; do
-  pattern="${policy#* }"
-  if [ "$pattern" != "$default_branch" ] && ! contains "$pattern" "${branches[@]}"; then
+  if ! contains "${policy#* }" "${deployment_patterns[@]}"; then
     warn "deployment ${policy}, not one of the expected patterns, check whether it is still needed"
   fi
 done
@@ -147,19 +217,22 @@ if [ -n "$app_id" ]; then
 fi
 
 ruleset() {
-  local name="$1" target="$2" include="$3" rules="$4" actors="$5" id current wanted merged
+  local name="$1" target="$2" include="$3" rules="$4" actors="$5" ids id current wanted merged differences
   wanted="$(jq -n --arg name "$name" --arg target "$target" --argjson include "$include" \
     --argjson rules "$rules" --argjson actors "$actors" \
     '{name: $name, target: $target, enforcement: "active",
       conditions: {ref_name: {include: $include, exclude: []}},
       rules: ($rules | map({type: .})), bypass_actors: $actors}')"
-  id="$(gh api "repos/$repo/rulesets?includes_parents=false" --paginate \
-    | jq -r --arg name "$name" --arg target "$target" '.[] | select(.name == $name and .target == $target) | .id' \
-    | head -n 1)"
-  if [ -z "$id" ]; then
+  ids="$(gh api "repos/$repo/rulesets?includes_parents=false" --paginate \
+    | jq -r --arg name "$name" --arg target "$target" '.[] | select(.name == $name and .target == $target) | .id')"
+  if [ -z "$ids" ]; then
     found "ruleset \"$name\""
     [ "$check" = true ] || gh api -X POST "repos/$repo/rulesets" --silent --input - <<< "$wanted"
     return
+  fi
+  id="${ids%%$'\n'*}"
+  if [ "$id" != "$ids" ]; then
+    warn "several rulesets \"$name\", only the first one, $id, is checked"
   fi
   current="$(gh api "repos/$repo/rulesets/$id")"
   merged="$(jq -n --argjson cur "$current" --argjson want "$wanted" '
@@ -173,7 +246,6 @@ ruleset() {
                              exclude: $cur.conditions.ref_name.exclude}},
      rules: ($cur.rules + [$want.rules[] | select(.type as $t | $types | index($t) | not)]),
      bypass_actors: ($have + [$want.bypass_actors[] | select(missing_actor)])}')"
-  local differences
   differences="$(jq -rn --argjson cur "$current" --argjson merged "$merged" '
     (if $cur.enforcement != "active" then "enforcement \($cur.enforcement) instead of active" else empty end),
     (($merged.conditions.ref_name.include - $cur.conditions.ref_name.include) | .[] | "pattern \(.)"),
@@ -191,17 +263,42 @@ ruleset() {
 }
 
 echo "Rulesets"
-branch_include="$(printf '%s\n' "${branches[@]}" | jq -R 'select(. != "") | "refs/heads/" + .' | jq -s .)"
+branch_include="$(printf '%s\n' "${version_branches[@]}" | jq -R '"refs/heads/" + .' | jq -s .)"
 ruleset "Version branches" branch "$branch_include" '["creation"]' \
   "$(jq -n --argjson a "$bypass" --argjson b "$app_bypass" '$a + $b')"
 if [ "$environment" = release ]; then
   ruleset "Release tags" tag '["refs/tags/v*"]' '["creation","update","deletion"]' "$app_bypass"
 fi
 
+if [ "$environment" = release ]; then
+  echo "Push access of $app_slug to $default_branch"
+  branch_rules=()
+  api_list branch_rules "repos/$repo/rules/branches/$default_branch" \
+    '.[] | select(.type != "creation" and .type != "deletion") | .ruleset_id'
+  checked_rulesets=()
+  for id in "${branch_rules[@]}"; do
+    contains "$id" "${checked_rulesets[@]}" && continue
+    checked_rulesets+=("$id")
+    current="$(gh api "repos/$repo/rulesets/$id")"
+    name="$(jq -r .name <<< "$current")"
+    case "$(jq -r --argjson app "$app_id" 'if .bypass_actors == null then "unknown"
+        elif any(.bypass_actors[]; .actor_type == "Integration" and .actor_id == $app) then "yes"
+        else "no" end' <<< "$current")" in
+      yes) ok "ruleset \"$name\", $app_slug is a bypass actor" ;;
+      no) warn "ruleset \"$name\" applies to $default_branch without $app_slug as bypass actor, releases cannot push" ;;
+      *) note "ruleset \"$name\" applies to $default_branch, its bypass actors are not visible, check that $app_slug is one" ;;
+    esac
+  done
+  [ ${#checked_rulesets[@]} -gt 0 ] || ok "no ruleset restricts pushes to $default_branch"
+  if api_get "repos/$repo/branches/$default_branch/protection"; then
+    note "branch protection on $default_branch, check that $app_slug may push past it"
+  fi
+fi
+
 echo "Secrets"
 existing_secrets=()
-if gh api "$env_path" --silent 2> /dev/null; then
-  mapfile -t existing_secrets < <(gh api "$env_path/secrets" --paginate -q '.secrets[].name')
+if [ -n "$env_json" ]; then
+  api_list existing_secrets "$env_path/secrets" '.secrets[].name'
 fi
 for secret in "${all_secrets[@]}"; do
   if contains "$secret" "${existing_secrets[@]}" && [ "$reset_secrets" = false ]; then
@@ -214,26 +311,33 @@ for secret in "${all_secrets[@]}"; do
   if contains "$secret" "${file_secrets[@]}"; then
     read -r -e -p "  file with $secret: " file
     file="${file/#\~/$HOME}"
-    [ -f "$file" ] || { echo "  no file $file" >&2; exit 1; }
+    [ -f "$file" ] || { echo "  no file $file" >&2; exit 2; }
     gh secret set "$secret" --repo "$repo" --env "$environment" < "$file"
   else
     read -r -s -p "  $secret: " value
     echo
-    [ -n "$value" ] || { echo "  $secret must not be empty" >&2; exit 1; }
+    [ -n "$value" ] || { echo "  $secret must not be empty" >&2; exit 2; }
     printf '%s' "$value" | gh secret set "$secret" --repo "$repo" --env "$environment"
   fi
 done
 
-mapfile -t repo_secrets < <(gh api "repos/$repo/actions/secrets" --paginate -q '.secrets[].name')
-mapfile -t org_secrets < <(gh api "repos/$repo/actions/organization-secrets" --paginate -q '.secrets[].name')
+repo_secrets=()
+org_secrets=()
+api_list repo_secrets "repos/$repo/actions/secrets" '.secrets[].name'
+api_list org_secrets "repos/$repo/actions/organization-secrets" '.secrets[].name'
 for secret in "${all_secrets[@]}"; do
-  contains "$secret" "${repo_secrets[@]}" \
-    && warn "repository secret $secret is readable from every branch, delete it once the environment works"
-  contains "$secret" "${org_secrets[@]}" \
-    && warn "organization secret $secret is shared with the repository, remove the repository from it"
+  if contains "$secret" "${repo_secrets[@]}"; then
+    warn "repository secret $secret is readable from every branch, delete it once all branches run in the environment"
+  fi
+  if contains "$secret" "${org_secrets[@]}"; then
+    warn "organization secret $secret reaches the repository, once all branches run in the environment take the
+           repository out of it, or limit it to selected repositories if it is shared with all"
+  fi
 done
 for secret in OSSRH_USERNAME OSSRH_TOKEN; do
-  contains "$secret" "${repo_secrets[@]}" && warn "repository secret $secret of the old workflows is left"
+  if contains "$secret" "${repo_secrets[@]}"; then
+    warn "repository secret $secret of the old workflows is left"
+  fi
 done
 
 echo "Workflow permissions"

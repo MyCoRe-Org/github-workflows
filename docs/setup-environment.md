@@ -3,7 +3,8 @@
 Sets up the environment `snapshot` or `release` of a repository as described in
 [`maven-deploy.yml`](maven-deploy.md#environment) and [The environment `release`](../README.md#the-environment-release),
 or only checks it. It is run by hand by a maintainer with admin permission on the repository, with the
-[GitHub CLI](https://cli.github.com/) logged in and `jq` installed.
+[GitHub CLI](https://cli.github.com/) logged in, `jq` installed and Bash 4.4 or newer. On macOS `/bin/bash` is 3.2,
+install a newer one, e.g. with Homebrew.
 
 ```sh
 scripts/setup-environment.sh --check MyCoRe-Org/<repository> snapshot
@@ -15,11 +16,14 @@ scripts/setup-environment.sh MyCoRe-Org/<repository> release
 
 | Option               | Description                                                                                       |
 |----------------------|---------------------------------------------------------------------------------------------------|
-| `--check`            | Only report what is missing or differs, change nothing. Exits with 1 if anything is found         |
+| `--check`            | Only report what is missing or differs, change nothing. Exits with 1 if anything is missing       |
 | `--app <slug>`       | Slug of the [GitHub App](../README.md#push-access) that pushes releases, default `mycore-release` |
 | `--branch <pattern>` | Pattern of the version branches, repeatable, default `[0-9][0-9][0-9][0-9].[0-9][0-9].x`          |
 | `--docker`           | Also the Docker Hub login `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN`, for `docker-images`         |
-| `--reset-secrets`    | Ask for all secrets, also the existing ones, e.g. to replace a token                              |
+| `--reset-secrets`    | Ask for all secrets, also the existing ones, e.g. to replace a token. Not together with `--check` |
+
+The exit status is 0 if everything is set up, 1 if `--check` finds something missing and 2 on wrong usage or an
+error, e.g. a failed API call. Warnings and notes do not change it.
 
 ## What it sets up
 
@@ -34,15 +38,19 @@ Missing secrets are asked for on the terminal, without echo. `MAVEN_GPG_PRIVATE_
 span several lines and are read from a file, e.g. the armored export of the signing key and the `.pem` of the
 GitHub App. Existing secrets are kept unless `--reset-secrets` is given.
 
-A ruleset of the same name and target is extended, not replaced: missing patterns, rules and bypass actors are added
-and it is set to active, everything else stays. Deployment branches of other patterns stay as well and are reported
-as warnings.
+An existing environment keeps its required reviewers and wait timer when its deployment branches are switched to
+selected branches. A ruleset of the same name and target is extended, not replaced: missing patterns, rules and bypass
+actors are added and it is set to active, everything else stays. Deployment branches of other patterns stay as well
+and are reported as warnings.
 
 The script can be run again at any time, it only changes what is missing.
 
 ## What it only reports
 
 - For `release`, whether the organization variable `RELEASE_APP_CLIENT_ID` holds the client ID of the GitHub App.
+- For `release`, the rulesets that restrict pushes to the default branch without the GitHub App as bypass actor, as
+  releases push their commit there. Organization rulesets whose bypass actors are not visible and classic branch
+  protection are only pointed out.
 - Repository secrets and organization secrets shared with the repository that have the name of an environment
   secret. They are readable from every branch, delete them or remove the repository from them once the deploys and
   releases of all branches run in the environment.
