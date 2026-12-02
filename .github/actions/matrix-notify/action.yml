@@ -32,7 +32,7 @@ runs:
           echo "Matrix is not configured, no message sent"
           exit 0
         fi
-        if [[ ! "$HOMESERVER" =~ ^https:// ]]; then
+        if [[ ! "$HOMESERVER" =~ ^https://[^[:space:][:cntrl:]]+$ ]]; then
           echo "::error::homeserver must be the https base URL of the homeserver, e.g. https://matrix.org, not '$(tr -d '[:cntrl:]' <<< "$HOMESERVER")'"
           exit 1
         fi
