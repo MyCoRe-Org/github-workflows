@@ -1,7 +1,8 @@
 # lint.yml
 
-Checks the workflows, the workflow templates, the shell and Python code and `snapshot-targets.txt` of this repository,
-and audits the workflows and actions with zizmor, on every push and pull request that changes one of them.
+Checks the workflows, the workflow templates, the shell and Python code, the scripts in `scripts` and
+`snapshot-targets.txt` of this repository, and audits the workflows and actions with zizmor, on every push and pull
+request that changes one of them.
 It runs in this repository and is not meant to be called by projects.
 
 It can also be started by hand: Actions, "Lint", "Run workflow". That is needed after a force push, for example of
@@ -13,7 +14,7 @@ a squashed commit, as the path filters then find no changed files and the workfl
 |------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | Run actionlint                           | All workflows in `.github/workflows`: syntax, expressions, references like `inputs.*` and `steps.*`, and the `run` blocks with shellcheck                                                      |
 | Run actionlint on the workflow templates | The callers in `workflow-templates`, with the placeholder `$default-branch` replaced by `main`                                                                                                 |
-| Run shellcheck                           | The scripts `.github/actions/*/*.sh` and the `run` blocks of all composite actions, with `${{ … }}` expressions replaced by a placeholder                                                      |
+| Run shellcheck                           | The scripts `.github/actions/*/*.sh` and `scripts/*.sh` and the `run` blocks of all composite actions, with `${{ … }}` expressions replaced by a placeholder                                   |
 | Check the Python scripts                 | The scripts `.github/actions/*/*.py` parse as Python, without running them                                                                                                                     |
 | Run zizmor                               | Security of the workflows and actions, e.g. injection, permissions, pinning and caches. Accepted findings are ignored with a `# zizmor: ignore[…]` comment where they occur, giving the reason |
 | Check snapshot-targets.txt               | Every line has the form `<owner/repository> <workflow> [<branch or pattern>]` and none uses `*` alone, errors point to the line                                                                |
@@ -47,7 +48,7 @@ Dependabot does not update them. To update, set `VERSION` and `SHA256`:
 ```sh
 actionlint -ignore 'specifying action "\$/' -ignore 'reusable workflow call "\$/' \
   -ignore 'unexpected key "cache-mode" for "job" section'
-shellcheck .github/actions/*/*.sh
+shellcheck .github/actions/*/*.sh scripts/*.sh
 for script in .github/actions/*/*.py; do
   python3 -I -c 'import ast, sys; ast.parse(open(sys.argv[1], encoding="utf-8").read(), sys.argv[1])' "$script"
 done

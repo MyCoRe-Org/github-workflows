@@ -58,6 +58,12 @@ The workflows are built from these composite actions.
 | [`central-publish`](.github/actions/central-publish/action.yml)           | Check and sign a bundle for Central, upload it and wait for its validation                              |
 | [`snapshot-upload`](.github/actions/snapshot-upload/action.yml)           | Check the snapshots of a build against the poms of the project, upload them                             |
 
+## Scripts
+
+| Script                                              | Purpose                                                                 |
+|-----------------------------------------------------|-------------------------------------------------------------------------|
+| [`setup-environment.sh`](docs/setup-environment.md) | Set up or check the environment `snapshot` or `release` of a repository |
+
 ## Secrets
 
 Callers pass every secret on by name instead of using `secrets: inherit`. Where a secret is stored decides who can
@@ -99,7 +105,7 @@ the requirements for that token are described in [dispatch-downstream](docs/disp
 ### The environment `release`
 
 Set it up in every repository that releases, before the first run. GitHub creates a missing environment on the first
-run, without any rules.
+run, without any rules. [`setup-environment.sh`](docs/setup-environment.md) sets up steps 1 to 3 and checks them.
 
 1. Deployment branches "Selected branches and tags" with the branches releases start from, e.g. `main` and
    `[0-9][0-9][0-9][0-9].[0-9][0-9].x`.
