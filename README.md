@@ -155,8 +155,13 @@ The room is set by organization variables, which the workflows read from the cal
 | `MATRIX_HOMESERVER` | `https://matrix.org` | Base URL of the homeserver                |
 | `MATRIX_ROOM_ID`    | `!AbCdEf:matrix.org` | Internal id of the room, see its settings |
 
+The base URL is not the server name in the room id: it is `m.homeserver.base_url` of
+`https://<server name>/.well-known/matrix/client`, e.g. `https://chat.example.org` for `example.org`.
+
 A repository variable with the same name sends the messages of that repository to another room.
-Without the variables or without `MATRIX_ACCESS_TOKEN`, no message is sent and nothing fails.
+Without the variables or without `MATRIX_ACCESS_TOKEN`, no message is sent and nothing fails. A homeserver that is no
+https URL, or any answer of the homeserver but 2xx, fails the step with the answer in its error. The release and
+version branch workflows go on with `continue-on-error`, their result does not change.
 
 The messages come from a separate Matrix account, which has to be a member of the room. Its access token is shown
 in Element under Settings, Help & About. The room should not be end-to-end encrypted, as the messages are sent unencrypted.
