@@ -135,6 +135,7 @@ for pattern in "${version_branches[@]}"; do
 done
 
 echo "$repo, environment $environment"
+echo "  default branch $default_branch, version branches: ${version_branches[*]:-none}"
 
 app_id=''
 if [ "$environment" = release ]; then
@@ -277,7 +278,13 @@ if [ ${#version_branches[@]} -gt 0 ]; then
   ruleset "Version branches" branch "$branch_include" '["creation"]' \
     "$(jq -n --argjson a "$bypass" --argjson b "$app_bypass" '$a + $b')"
 else
-  note "no version branches, no ruleset \"Version branches\" needed"
+  existing="$(gh api "repos/$repo/rulesets?includes_parents=false" --paginate \
+    | jq -r '.[] | select(.name == "Version branches" and .target == "branch") | .id')"
+  if [ -n "$existing" ]; then
+    note "no version branches, ruleset \"Version branches\" exists and stays unchanged"
+  else
+    note "no version branches, no ruleset \"Version branches\" needed"
+  fi
 fi
 if [ "$environment" = release ]; then
   ruleset "Release tags" tag '["refs/tags/v*"]' '["creation","update","deletion"]' "$app_bypass"
