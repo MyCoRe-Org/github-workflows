@@ -6,7 +6,7 @@ inputs:
     description: Message text, URLs are shown as links by most clients
     required: true
   homeserver:
-    description: Base URL of the homeserver (e.g. 'https://matrix.org'), empty to skip
+    description: https base URL of the homeserver (e.g. 'https://matrix.org'), empty to skip
     required: false
     default: ''
   room-id:
@@ -32,12 +32,22 @@ runs:
           echo "Matrix is not configured, no message sent"
           exit 0
         fi
+        if [[ ! "$HOMESERVER" =~ ^https://[^[:space:][:cntrl:]]+$ ]]; then
+          echo "::error::homeserver must be the https base URL of the homeserver, e.g. https://matrix.org, not '$(tr -d '[:cntrl:]' <<< "$HOMESERVER")'"
+          exit 1
+        fi
         ROOM="$(jq -rn --arg room "$ROOM_ID" '$room | @uri')"
         TXN="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-$(date +%s%N)"
-        jq -n --arg body "$MESSAGE" '{msgtype: "m.notice", body: $body}' \
-          | curl -sS --fail-with-body --connect-timeout 10 --max-time 30 -X PUT \
+        RESPONSE="$(mktemp)"
+        STATUS="$(jq -n --arg body "$MESSAGE" '{msgtype: "m.notice", body: $body}' \
+          | curl -sS --connect-timeout 10 --max-time 30 -o "$RESPONSE" -w '%{http_code}' -X PUT \
             -H "Authorization: Bearer ${TOKEN}" \
             -H 'Content-Type: application/json' \
             --data @- \
-            "${HOMESERVER%/}/_matrix/client/v3/rooms/${ROOM}/send/m.room.message/${TXN}"
-        echo
+            "${HOMESERVER%/}/_matrix/client/v3/rooms/${ROOM}/send/m.room.message/${TXN}")" \
+          || { echo "::error::the message could not be sent to ${HOMESERVER%/}"; exit 1; }
+        if [[ ! "$STATUS" =~ ^2[0-9][0-9]$ ]]; then
+          echo "::error::${HOMESERVER%/} answered with HTTP ${STATUS}: $(head -c 500 "$RESPONSE" | tr -d '[:cntrl:]')"
+          exit 1
+        fi
+        echo "message sent to ${HOMESERVER%/}"
