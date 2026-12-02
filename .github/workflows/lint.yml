@@ -5,11 +5,13 @@ on:
     paths:
       - '.github/**'
       - 'workflow-templates/**'
+      - 'scripts/**'
       - 'snapshot-targets.txt'
   pull_request:
     paths:
       - '.github/**'
       - 'workflow-templates/**'
+      - 'scripts/**'
       - 'snapshot-targets.txt'
   # by hand, e.g. after a force push, for which the path filters find no changed files
   workflow_dispatch:
@@ -73,7 +75,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           FAILED=0
-          shellcheck .github/actions/*/*.sh || FAILED=1
+          shellcheck .github/actions/*/*.sh scripts/*.sh || FAILED=1
           for action in .github/actions/*/action.yml; do
             name="$(basename "$(dirname "$action")")"
             count="$(yq '.runs.steps | length' "$action")"

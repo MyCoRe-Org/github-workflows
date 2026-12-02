@@ -132,7 +132,8 @@ An empty `environment` runs them without environment.
 - Every run creates a deployment of the environment, two with images.
 
 GitHub creates a missing environment on the first run, without any rules and secrets. The deploy then works as without
-environment: every branch may deploy and the jobs get the organization and repository secrets. To restrict it:
+environment: every branch may deploy and the jobs get the organization and repository secrets. To restrict it, by hand
+or with [`setup-environment.sh`](setup-environment.md):
 
 1. Deployment branches "Selected branches and tags" with the branches snapshots are deployed from.
 2. A branch ruleset for the same patterns with "Restrict creations", with the maintainers as bypass actors. Otherwise
