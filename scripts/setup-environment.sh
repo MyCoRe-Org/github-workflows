@@ -113,12 +113,13 @@ api_list() {
   fi
 }
 
-if [ "$(gh api "repos/$repo" -q .permissions.admin)" != true ]; then
+repo_json="$(gh api "repos/$repo")"
+if [ "$(jq -r .permissions.admin <<< "$repo_json")" != true ]; then
   echo "admin permission on $repo is needed" >&2
   exit 2
 fi
 
-default_branch="$(gh api "repos/$repo" -q .default_branch)"
+default_branch="$(jq -r .default_branch <<< "$repo_json")"
 env_path="repos/$repo/environments/$environment"
 
 version_branches=()
@@ -241,17 +242,22 @@ ruleset() {
     | ($cur.rules | map(.type)) as $types
     | def missing_actor: . as $b | $have | map(select(.actor_id == $b.actor_id and .actor_type == $b.actor_type))
         | length == 0;
+    def wanted_actor: . as $a | any($want.bypass_actors[]; .actor_id == $a.actor_id and .actor_type == $a.actor_type);
     {name: $cur.name, target: $cur.target, enforcement: "active",
      conditions: {ref_name: {include: ($include + ($want.conditions.ref_name.include - $include)),
                              exclude: $cur.conditions.ref_name.exclude}},
      rules: ($cur.rules + [$want.rules[] | select(.type as $t | $types | index($t) | not)]),
-     bypass_actors: ($have + [$want.bypass_actors[] | select(missing_actor)])}')"
+     bypass_actors: ([$have[] | if wanted_actor and .bypass_mode == "pull_request" then .bypass_mode = "always" else . end]
+                     + [$want.bypass_actors[] | select(missing_actor)])}')"
   differences="$(jq -rn --argjson cur "$current" --argjson merged "$merged" '
     (if $cur.enforcement != "active" then "enforcement \($cur.enforcement) instead of active" else empty end),
     (($merged.conditions.ref_name.include - $cur.conditions.ref_name.include) | .[] | "pattern \(.)"),
     ((($merged.rules | map(.type)) - ($cur.rules | map(.type))) | .[] | "rule \(.)"),
     (($merged.bypass_actors | length) - ($cur.bypass_actors // [] | length)
-      | select(. > 0) | "\(.) bypass actor(s)")')"
+      | select(. > 0) | "\(.) bypass actor(s)"),
+    ([($cur.bypass_actors // [])[] | select(.bypass_mode == "pull_request") | . as $a
+      | $merged.bypass_actors[] | select(.actor_id == $a.actor_id and .actor_type == $a.actor_type
+        and .bypass_mode == "always")] | length | select(. > 0) | "\(.) bypass actor(s) only for pull requests")')"
   if [ -z "$differences" ]; then
     ok "ruleset \"$name\""
   else
@@ -271,27 +277,58 @@ if [ "$environment" = release ]; then
 fi
 
 if [ "$environment" = release ]; then
-  echo "Push access of $app_slug to $default_branch"
-  branch_rules=()
-  api_list branch_rules "repos/$repo/rules/branches/$default_branch" \
-    '.[] | select(.type != "creation" and .type != "deletion") | .ruleset_id'
-  checked_rulesets=()
-  for id in "${branch_rules[@]}"; do
-    contains "$id" "${checked_rulesets[@]}" && continue
-    checked_rulesets+=("$id")
+  echo "Push access of $app_slug"
+  push_branches=("$default_branch")
+  repo_branches=()
+  api_list repo_branches "repos/$repo/branches" '.[].name'
+  for branch in "${repo_branches[@]}"; do
+    for pattern in "${version_branches[@]}"; do
+      # shellcheck disable=SC2053
+      if [[ "$branch" == $pattern ]] && ! contains "$branch" "${push_branches[@]}"; then
+        push_branches+=("$branch")
+      fi
+    done
+  done
+  declare -A ruleset_branches=()
+  rulesets_found=()
+  protected_branches=()
+  for branch in "${push_branches[@]}"; do
+    branch_rules=()
+    api_list branch_rules "repos/$repo/rules/branches/$branch" \
+      '.[] | select(.type != "creation" and .type != "deletion") | .ruleset_id'
+    for id in "${branch_rules[@]}"; do
+      if [ -z "${ruleset_branches[$id]+set}" ]; then
+        rulesets_found+=("$id")
+        ruleset_branches[$id]="$branch"
+      elif [[ ", ${ruleset_branches[$id]}," != *", $branch,"* ]]; then
+        ruleset_branches[$id]+=", $branch"
+      fi
+    done
+    if api_get "repos/$repo/branches/$branch/protection"; then
+      protected_branches+=("$branch")
+    fi
+  done
+  for id in "${rulesets_found[@]}"; do
     current="$(gh api "repos/$repo/rulesets/$id")"
     name="$(jq -r .name <<< "$current")"
-    case "$(jq -r --argjson app "$app_id" 'if .bypass_actors == null then "unknown"
-        elif any(.bypass_actors[]; .actor_type == "Integration" and .actor_id == $app) then "yes"
-        else "no" end' <<< "$current")" in
+    case "$(jq -r --argjson app "$app_id" '
+        [(.bypass_actors // [])[] | select(.actor_type == "Integration" and .actor_id == $app) | .bypass_mode] as $modes
+        | if .bypass_actors == null then "unknown"
+          elif $modes | any(. != "pull_request") then "yes"
+          elif $modes | length > 0 then "pull_request"
+          else "no" end' <<< "$current")" in
       yes) ok "ruleset \"$name\", $app_slug is a bypass actor" ;;
-      no) warn "ruleset \"$name\" applies to $default_branch without $app_slug as bypass actor, releases cannot push" ;;
-      *) note "ruleset \"$name\" applies to $default_branch, its bypass actors are not visible, check that $app_slug is one" ;;
+      pull_request) warn "ruleset \"$name\" on ${ruleset_branches[$id]}: $app_slug bypasses it only for pull requests,
+           releases cannot push" ;;
+      no) warn "ruleset \"$name\" on ${ruleset_branches[$id]}: $app_slug is no bypass actor, releases cannot push" ;;
+      *) note "ruleset \"$name\" on ${ruleset_branches[$id]}: bypass actors not visible, check $app_slug is one" ;;
     esac
   done
-  [ ${#checked_rulesets[@]} -gt 0 ] || ok "no ruleset restricts pushes to $default_branch"
-  if api_get "repos/$repo/branches/$default_branch/protection"; then
-    note "branch protection on $default_branch, check that $app_slug may push past it"
+  if [ ${#rulesets_found[@]} -eq 0 ]; then
+    ok "no ruleset restricts pushes to ${push_branches[*]}"
+  fi
+  if [ ${#protected_branches[@]} -gt 0 ]; then
+    note "branch protection on ${protected_branches[*]}, check that $app_slug may push past it"
   fi
 fi
 
@@ -341,7 +378,8 @@ for secret in OSSRH_USERNAME OSSRH_TOKEN; do
 done
 
 echo "Workflow permissions"
-if [ "$(gh api "repos/$repo/actions/permissions/workflow" -q .default_workflow_permissions)" = read ]; then
+workflow_permissions="$(gh api "repos/$repo/actions/permissions/workflow" -q .default_workflow_permissions)"
+if [ "$workflow_permissions" = read ]; then
   ok "default GITHUB_TOKEN permissions read"
 else
   warn "default GITHUB_TOKEN permissions write, set them to read in Settings, Actions, General"

@@ -40,7 +40,8 @@ GitHub App. Existing secrets are kept unless `--reset-secrets` is given.
 
 An existing environment keeps its required reviewers and wait timer when its deployment branches are switched to
 selected branches. A ruleset of the same name and target is extended, not replaced: missing patterns, rules and bypass
-actors are added and it is set to active, everything else stays. Deployment branches of other patterns stay as well
+actors are added, the expected bypass actors that may bypass it only for pull requests may do so always, and it is set
+to active, everything else stays. Deployment branches of other patterns stay as well
 and are reported as warnings.
 
 The script can be run again at any time, it only changes what is missing.
@@ -48,9 +49,9 @@ The script can be run again at any time, it only changes what is missing.
 ## What it only reports
 
 - For `release`, whether the organization variable `RELEASE_APP_CLIENT_ID` holds the client ID of the GitHub App.
-- For `release`, the rulesets that restrict pushes to the default branch without the GitHub App as bypass actor, as
-  releases push their commit there. Organization rulesets whose bypass actors are not visible and classic branch
-  protection are only pointed out.
+- For `release`, the rulesets that restrict pushes to the default branch or to an existing version branch without
+  the GitHub App as bypass actor, or with it only for pull requests, as releases push their commit there.
+  Organization rulesets whose bypass actors are not visible and classic branch protection are only pointed out.
 - Repository secrets and organization secrets shared with the repository that have the name of an environment
   secret. They are readable from every branch, delete them or remove the repository from them once the deploys and
   releases of all branches run in the environment.
