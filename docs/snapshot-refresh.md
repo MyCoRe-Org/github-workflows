@@ -89,7 +89,8 @@ build twice.
 - A deploy that fails makes the refresh fail, with its link in the annotations and in the job summary.
   Since the refresh runs weekly and a snapshot lasts 90 days, there are several weeks to fix a broken build
   before its snapshot expires.
-- Every refresh sends a message to the Matrix room of the [notifications](../README.md#notifications), e.g.
+- Every refresh that is not cancelled sends a message to the Matrix room of the
+  [notifications](../README.md#notifications), if Matrix is configured, e.g.
   `✅ Snapshot refresh: 13 of 13 deploys succeeded` with the link to the run. After a failure it starts with ❌, counts
   the errors and lists every failing target, so the whole team sees it. The weekly message on success shows that the
   schedule still runs: a Monday without message means a dropped or disabled refresh. The repository variable
