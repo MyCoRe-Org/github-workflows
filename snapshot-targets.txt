@@ -1,2 +1,8 @@
 # <owner/repository> <workflow> [<branch or pattern>]
 MyCoRe-Org/mycore-lta-plugin maven-snapshot.yml
+MyCoRe-Org/mir-alias-plugin maven-snapshot.yml
+MyCoRe-Org/mir-alias-plugin maven-snapshot.yml [0-9][0-9][0-9][0-9].[0-9][0-9].x
+MyCoRe-Org/mir-mailer-with-file-plugin maven-snapshot.yml
+MyCoRe-Org/mir-mailer-with-file-plugin maven-snapshot.yml [0-9][0-9][0-9][0-9].[0-9][0-9].x
+MyCoRe-Org/mir-navigation-plugin maven-snapshot.yml
+MyCoRe-Org/mir-navigation-plugin maven-snapshot.yml [0-9][0-9][0-9][0-9].[0-9][0-9].x
