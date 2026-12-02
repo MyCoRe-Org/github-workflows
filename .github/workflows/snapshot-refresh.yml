@@ -2,7 +2,7 @@ name: Snapshot Refresh
 
 on:
   schedule:
-    - cron: '0 3 * * 1'
+    - cron: '23 3 * * 1'
   workflow_dispatch:
 
 # a run waits for all deploys, a second run waits for the first instead of dispatching everything twice

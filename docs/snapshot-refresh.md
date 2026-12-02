@@ -16,7 +16,7 @@ once a week, so they never expire. Unlike the other workflows it is not called b
 
 ```mermaid
 flowchart LR
-    cron["Mondays 03:00 UTC"] --> refresh["snapshot-refresh"]
+    cron["Mondays 03:23 UTC"] --> refresh["snapshot-refresh"]
     manual["Run workflow by hand"] --> refresh
     file["snapshot-targets.txt"] -.-> refresh
     refresh -->|workflow_dispatch| t1["mycore main"]
@@ -26,7 +26,7 @@ flowchart LR
     t1 & t2 & t3 & t4 -.->|result| refresh
 ```
 
-1. The workflow starts Mondays at 03:00 UTC (`cron: '0 3 * * 1'`) or by hand, and first enables itself again,
+1. The workflow starts Mondays at 03:23 UTC (`cron: '23 3 * * 1'`) or by hand, and first enables itself again,
    see [Keeping the schedule enabled](#keeping-the-schedule-enabled).
 2. It reads `snapshot-targets.txt` and starts the deploy workflow of every listed project on every listed branch,
    with the same checks and messages as [`dispatch-downstream.yml`](dispatch-downstream.md#how-it-works),
@@ -96,7 +96,8 @@ build twice.
   schedule or enabled the workflow last. Without the refresh's own failure, the failures of the deploys would only
   be reported to the account of `DISPATCH_TOKEN`.
 - Scheduled runs can be delayed at high load, the start of every hour is such a time, and in rare cases they are
-  dropped. With weekly runs and 90 days of retention a missed run does no harm.
+  dropped. The refresh therefore starts at minute 23. With weekly runs and 90 days of retention a missed run does no
+  harm.
 
 ## Keeping the schedule enabled
 
