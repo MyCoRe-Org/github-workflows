@@ -102,6 +102,9 @@ with a secret:
      `maven-deploy-plugin`; `-DaltDeploymentRepository` and its release and snapshot variants send that into a
      directory of its own, and anything there fails the run. `build-args` cannot change where the snapshots go, only
      deploy uploads them. `versions:set` gets `build-args` as well.
+   - The checks, `versions:set` and the build run with `--update-snapshots`, so they get the newest snapshots of the
+     parent and the dependencies, e.g. of `mycore` after a [dispatch](dispatch-downstream.md). Without it, Maven
+     checks a snapshot once a day, and the restored Maven cache can hold one checked less than a day ago.
    - With `docker-images`, it builds the images and saves them for the job `images`.
 2. **deploy** checks out the commit again, but only reads its poms, with
    [`snapshot-upload`](../.github/actions/snapshot-upload/action.yml).
