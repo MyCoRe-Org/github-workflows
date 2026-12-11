@@ -64,6 +64,25 @@ jobs:
       deploy-plugin-version: ${{ steps.build.outputs.deploy-plugin-version }}
       has-images: ${{ steps.images.outputs.has-images }}
     steps:
+      # the link back to the run of the workflow-dispatch action that started this one, if the caller declares the
+      # input dispatched-by. github.event is the event of the caller, so it needs no input of this workflow
+      - name: Link the dispatching run
+        if: github.event_name == 'workflow_dispatch' && github.event.inputs.dispatched-by != ''
+        env:
+          DISPATCHED_BY: ${{ github.event.inputs.dispatched-by }}
+        run: |
+          set -euo pipefail
+          # anyone who may run the workflow can type the input, so only a run URL of this server gets into the summary
+          RUN_PATH="${DISPATCHED_BY#"${GITHUB_SERVER_URL}/"}"
+          if [ "$RUN_PATH" = "$DISPATCHED_BY" ] \
+            || [[ ! "$RUN_PATH" =~ ^([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/actions/runs/[0-9]+$ ]]; then
+            # not echoed, a line break in it could start a workflow command
+            echo "::warning::the input dispatched-by is no run URL of ${GITHUB_SERVER_URL}, not linked"
+            exit 0
+          fi
+          echo "Dispatched by ${BASH_REMATCH[1]}: ${DISPATCHED_BY}"
+          echo "Dispatched by [${BASH_REMATCH[1]}](${DISPATCHED_BY})" >> "$GITHUB_STEP_SUMMARY"
+
       # the build needs skipUpload, which the central-publishing-maven-plugin has from 0.12.0 on
       - name: Check central-publishing-version
         run: |
