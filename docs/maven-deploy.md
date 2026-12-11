@@ -13,6 +13,10 @@ on:
       - main
       - '[0-9][0-9][0-9][0-9].[0-9][0-9].x'
   workflow_dispatch:
+    inputs:
+      dispatched-by:
+        description: URL of the run that started this one, empty when started by hand
+        required: false
 
 permissions:
   contents: read
@@ -34,6 +38,12 @@ Keep `workflow_dispatch`. It allows a redeploy by hand, and it is how [`dispatch
 and the weekly [snapshot refresh](snapshot-refresh.md) start the deploy. The examples name this file `maven-snapshot.yml`.
 "Run workflow" works on every branch, the deployment branches of the [environment](#environment) `snapshot` can
 restrict it to the snapshot branches.
+
+The optional input `dispatched-by` takes the link back to the run that started the deploy: a run started by
+`dispatch-downstream.yml` or the snapshot refresh shows "Dispatched by MyCoRe-Org/mycore" in its summary,
+the repository name linking to that run. `maven-deploy.yml` reads it from the event, it is not passed on with `with:`.
+Only a run URL of the GitHub server is linked, anything else gives a warning. Without the input the deploy works
+the same, without the link, see [Link back](dispatch-downstream.md#link-back).
 
 Every version branch has its own copy of the file with the Java version of that branch,
 e.g. `'17'` on `2023.06.x` and `'25'` on `2026.06.x`.

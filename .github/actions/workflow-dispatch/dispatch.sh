@@ -30,10 +30,30 @@ if [ -z "${GH_TOKEN:-}" ]; then
   TARGETS=''
 fi
 
+# the link back to this run, which the target shows in its summary if its workflow declares the input dispatched-by
+DISPATCHED_BY=''
+if [ -n "${GITHUB_SERVER_URL:-}" ] && [ -n "${GITHUB_REPOSITORY:-}" ] && [ -n "${GITHUB_RUN_ID:-}" ]; then
+  DISPATCHED_BY="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+fi
+
 dispatch() { # dispatch <repository> <workflow> <branch>
-  local out id url
-  if ! out="$(gh api --method POST "repos/$1/actions/workflows/$2/dispatches" \
-    -f "ref=$3" -F return_run_details=true 2>&1 < /dev/null)"; then
+  local out id url status
+  local args=(--method POST "repos/$1/actions/workflows/$2/dispatches" -f "ref=$3" -F return_run_details=true)
+  if [ -n "$DISPATCHED_BY" ]; then
+    out="$(gh api "${args[@]}" -f "inputs[dispatched-by]=${DISPATCHED_BY}" 2>&1 < /dev/null)"
+    status=$?
+    # GitHub refuses inputs the workflow does not declare with 422, such a target is started without the link.
+    # The text of that error is not documented, so every 422 is retried: one with another cause fails again
+    if [ "$status" -ne 0 ] && [[ "$out" == *"(HTTP 422)"* ]]; then
+      echo "::notice::dispatch of $2 in $1@$3 with the input dispatched-by failed: ${out##*$'\n'}, retrying without it"
+      out="$(gh api "${args[@]}" 2>&1 < /dev/null)"
+      status=$?
+    fi
+  else
+    out="$(gh api "${args[@]}" 2>&1 < /dev/null)"
+    status=$?
+  fi
+  if [ "$status" -ne 0 ]; then
     fail "dispatch of $2 in $1@$3 failed: ${out##*$'\n'}"
     return
   fi

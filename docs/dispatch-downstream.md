@@ -95,7 +95,8 @@ For every target it
    as not every dependent has every version branch. The [snapshot refresh](snapshot-refresh.md#targets) reports it
    as an error. A pattern is resolved to the matching branches that contain the workflow file,
 3. starts the workflow on that branch with `workflow_dispatch`, like the "Run workflow" button would,
-   and logs the link to the started run.
+   and logs the link to the started run. The input `dispatched-by` carries the link to the dispatching run,
+   see [Link back](#link-back).
 
 All targets are tried, the job fails at the end if any of them reported an error. The job summary lists the
 started runs with their links. They appear in the Actions tab of the targets with the event `workflow_dispatch`
@@ -114,6 +115,31 @@ which would cancel it without a failure to report.
 - A `concurrency` group per branch with `cancel-in-progress`, as in the example. A series of upstream pushes then
   leads to one build of the target instead of a queue.
 - `DISPATCH_TOKEN` covers the repository.
+- Optional: the input `dispatched-by`, for the [link back](#link-back).
+
+## Link back
+
+GitHub links the dispatching run to the started one, through the job summary of this workflow, but not back:
+the started run only shows the event `workflow_dispatch` and the account of the token. So the action sends the URL
+of its own run as the input `dispatched-by`, and [`maven-deploy.yml`](maven-deploy.md#usage) writes
+"Dispatched by MyCoRe-Org/mycore" into the summary of the started run, the repository name linking to the
+dispatching run.
+
+The target has to declare the input in its trigger, as in [`maven-deploy.yml`](maven-deploy.md#usage):
+
+```yaml
+  workflow_dispatch:
+    inputs:
+      dispatched-by:
+        description: URL of the run that started this one, empty when started by hand
+        required: false
+```
+
+GitHub refuses inputs a workflow does not declare, with HTTP 422. The action then repeats the dispatch without
+the input, so targets without it are started as before, only without the link back. The text of that error is not
+documented, so the action retries on every 422 and reports the first answer as a notice on the run page.
+A 422 with another cause, e.g. a missing `workflow_dispatch` trigger, fails the second time as well and is
+reported as an error.
 
 ## One level deep
 
@@ -146,17 +172,18 @@ It starts the runs and reads their results. Patterns also read the branches and 
 
 ## Messages
 
-| Message                                                                                                       | Meaning                                                                                                                                             |
-|---------------------------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------|
-| `dispatched <workflow> in <repository>@<branch> <link>`                                                       | The run was started                                                                                                                                 |
-| notice `<repository> has no branch <branch>, skipped`                                                         | Expected for dependents without that version branch. An error in the snapshot refresh                                                               |
-| `<repository>@<branch> has no <workflow>, skipped`                                                            | The branch matches the pattern but has no deploy workflow, e.g. an old version branch                                                               |
-| notice `no branch of <repository> matching <pattern> has <workflow>, skipped`                                 | Nothing to deploy for that line: a typo in the pattern, or the project does not have the workflow yet. An error in the snapshot refresh             |
-| error `the token is empty, check that DISPATCH_TOKEN is shared with <repository> and passed on by the caller` | The organization secret is not shared with the calling repository, or the caller does not pass it                                                   |
-| error `cannot access <repository>: …`                                                                         | Wrong repository name, or the token cannot read it: expired, or the repository is not selected for the token                                        |
-| error `cannot check <repository>@<branch>: …`                                                                 | The branch check failed for another reason than a missing branch, e.g. a GitHub outage                                                              |
-| error `cannot list the branches of <repository>: …`, `cannot check <workflow> in <repository>@<branch>: …`    | Resolving a pattern failed, e.g. because of a GitHub outage                                                                                         |
-| error `dispatch of <workflow> in <repository>@<branch> failed: …`                                             | Wrong file name, no `workflow_dispatch` trigger, the file is missing on the default or on that branch, or the token lacks "Actions: Read and write" |
+| Message                                                                                                              | Meaning                                                                                                                                              |
+|----------------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `dispatched <workflow> in <repository>@<branch> <link>`                                                              | The run was started                                                                                                                                  |
+| notice `dispatch of <workflow> in <repository>@<branch> with the input dispatched-by failed: …, retrying without it` | The target got HTTP 422, usually because it does not declare `dispatched-by`, see [Link back](#link-back). Without the input it is started as before |
+| notice `<repository> has no branch <branch>, skipped`                                                                | Expected for dependents without that version branch. An error in the snapshot refresh                                                                |
+| `<repository>@<branch> has no <workflow>, skipped`                                                                   | The branch matches the pattern but has no deploy workflow, e.g. an old version branch                                                                |
+| notice `no branch of <repository> matching <pattern> has <workflow>, skipped`                                        | Nothing to deploy for that line: a typo in the pattern, or the project does not have the workflow yet. An error in the snapshot refresh              |
+| error `the token is empty, check that DISPATCH_TOKEN is shared with <repository> and passed on by the caller`        | The organization secret is not shared with the calling repository, or the caller does not pass it                                                    |
+| error `cannot access <repository>: …`                                                                                | Wrong repository name, or the token cannot read it: expired, or the repository is not selected for the token                                         |
+| error `cannot check <repository>@<branch>: …`                                                                        | The branch check failed for another reason than a missing branch, e.g. a GitHub outage                                                               |
+| error `cannot list the branches of <repository>: …`, `cannot check <workflow> in <repository>@<branch>: …`           | Resolving a pattern failed, e.g. because of a GitHub outage                                                                                          |
+| error `dispatch of <workflow> in <repository>@<branch> failed: …`                                                    | Wrong file name, no `workflow_dispatch` trigger, the file is missing on the default or on that branch, or the token lacks "Actions: Read and write"  |
 
 When waiting for the runs, as the snapshot refresh does:
 
