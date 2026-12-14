@@ -122,8 +122,10 @@ which would cancel it without a failure to report.
 GitHub links the dispatching run to the started one, through the job summary of this workflow, but not back:
 the started run only shows the event `workflow_dispatch` and the account of the token. So the action sends the URL
 of its own run as the input `dispatched-by`, and [`maven-deploy.yml`](maven-deploy.md#usage) writes
-"Dispatched by MyCoRe-Org/mycore" into the summary of the started run, the repository name linking to the
-dispatching run.
+"Dispatched by <repository>" into the summary of the started run, the repository name linking to the
+dispatching run. The repository is the one of the dispatching run: e.g. `MyCoRe-Org/mycore` for a deploy started
+by `dispatch-downstream.yml` in mycore, `MyCoRe-Org/github-workflows` for one started by the
+[snapshot refresh](snapshot-refresh.md).
 
 The target has to declare the input in its trigger, as in [`maven-deploy.yml`](maven-deploy.md#usage):
 

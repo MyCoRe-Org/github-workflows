@@ -40,8 +40,9 @@ and the weekly [snapshot refresh](snapshot-refresh.md) start the deploy. The exa
 restrict it to the snapshot branches.
 
 The optional input `dispatched-by` takes the link back to the run that started the deploy: a run started by
-`dispatch-downstream.yml` or the snapshot refresh shows "Dispatched by MyCoRe-Org/mycore" in its summary,
-the repository name linking to that run. `maven-deploy.yml` reads it from the event, it is not passed on with `with:`.
+`dispatch-downstream.yml` or the snapshot refresh shows "Dispatched by <repository>" in its summary,
+the repository name linking to that run. It is the repository of the dispatching run, e.g. `MyCoRe-Org/mycore`
+for `dispatch-downstream.yml` in mycore and `MyCoRe-Org/github-workflows` for the snapshot refresh. `maven-deploy.yml` reads it from the event, it is not passed on with `with:`.
 Only a run URL of the GitHub server is linked, anything else gives a warning. Without the input the deploy works
 the same, without the link, see [Link back](dispatch-downstream.md#link-back).
 
